@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lakásár-becslő rendszer — Haladó programozás</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="app-header">
+        <div class="container header-inner">
+            <div>
+                <span class="badge-pill">Haladó programozás — Egyetemi projekt</span>
+                <h1>Magyar Lakásár-becslő és Adatelemző Rendszer</h1>
+                <p class="subtitle">
+                    Forint alapú ingatlanpiaci árbecslés <strong>Lineáris Regresszió</strong> és
+                    <strong>Random Forest Regresszió</strong> modellekkel
+                </p>
+            </div>
+            <div class="header-meta">
+                <div class="meta-item">
+                    <span class="meta-label">Készítették:</span>
+                    <span class="meta-value">Lázár Ákos (EUVG2G) &amp; Kovács Balázs (LVA07D)</span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-label">Tisztított adathalmaz:</span>
+                    <span class="meta-value" id="header-tiszta-sorok">{{ tisztitasi_osszefoglalo.vegso_tiszta_sorok_szama }} db lakás</span>
+                </div>
+                <div class="meta-item">
+                    <span class="meta-label">Pontosabb modell (Teszt R²):</span>
+                    <span class="meta-value highlight" id="header-jobb-modell">{{ metrikak.jobb_model_nev }}</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- Globális értesítési sáv -->
+        <div id="global-alert" class="alert-banner hidden" role="alert"></div>
+
+        <!-- Fülválasztó navigáció -->
+        <nav class="tabs-nav" aria-label="Dashboard fülek">
+            <button type="button" class="tab-btn active" data-tab="tab-arbecslo">
+                1. Árbecslő és Új ingatlan rögzítése
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-adatkezeles">
+                2. Adatkezelés és Adatelemzés (EDA)
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-modellek">
+                3. Modellek összehasonlítása és Fontos tényezők
+            </button>
+        </nav>
+
+        <!-- ==================== 1. FÜL: ÁRBECSLŐ ÉS ÚJ INGATLAN RÖGZÍTÉSE ==================== -->
+        <section id="tab-arbecslo" class="tab-panel active">
+            <div class="grid-two-col">
+                <!-- Bal oldal: Ingatlan paraméterek és árbecslés -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Lakás paramétereinek megadása</h2>
+                        <p>Adja meg a lakás jellemzőit az érvényes tartományokon belül a várható piaci ár becsléséhez.</p>
+                    </div>
+                    <form id="arbecslo-form" novalidate>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="alapterulet_nm">Alapterület (m²) <span class="hint">[33 – 250 m²]</span></label>
+                                <input type="number" id="alapterulet_nm" name="alapterulet_nm" min="33" max="250" step="1" value="64" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="szobaszam">Szobaszám (db) <span class="hint">[1 – 6]</span></label>
+                                <input type="number" id="szobaszam" name="szobaszam" min="1" max="6" step="1" value="3" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="emelet">Emelet <span class="hint">[0 = földszint – 3]</span></label>
+                                <input type="number" id="emelet" name="emelet" min="0" max="3" step="1" value="2" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="epitesi_ev">Építési év <span class="hint">[1965 – 2026]</span></label>
+                                <input type="number" id="epitesi_ev" name="epitesi_ev" min="1965" max="2026" step="1" value="2012" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="allapot">Műszaki állapot</label>
+                                <select id="allapot" name="allapot">
+                                    <option value="Felujitando">Felújítandó</option>
+                                    <option value="Atlagos">Átlagos</option>
+                                    <option value="Jo" selected>Jó</option>
+                                    <option value="Ujszeru">Újszerű</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="futes">Fűtés típusa</label>
+                                <select id="futes" name="futes">
+                                    <option value="Tavfutes">Távfűtés</option>
+                                    <option value="Gazcirko" selected>Gázcirkó</option>
+                                    <option value="Elektromos">Elektromos</option>
+                                    <option value="Hoszivattyu">Hőszivattyú</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="elhelyezkedes">Elhelyezkedés</label>
+                                <select id="elhelyezkedes" name="elhelyezkedes">
+                                    <option value="Belvaros">Belváros</option>
+                                    <option value="Zoldovezet" selected>Zöldövezet</option>
+                                    <option value="Kulvaros">Külváros</option>
+                                    <option value="Agglomeracio">Agglomeráció</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="erkely">Erkély</label>
+                                <select id="erkely" name="erkely">
+                                    <option value="1" selected>Van (1)</option>
+                                    <option value="0">Nincs (0)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="lift">Lift a társasházban</label>
+                                <select id="lift" name="lift">
+                                    <option value="1" selected>Van (1)</option>
+                                    <option value="0">Nincs (0)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary" id="btn-arbecsles">
+                                Ár becslése mindkét modellel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Jobb oldal: Becsült árak megjelenítése + Új valós ingatlan mentése -->
+                <div class="stack-col">
+                    <div class="card result-card">
+                        <div class="card-header">
+                            <h2>Regressziós árbecslés eredménye</h2>
+                            <p>A két engedélyezett gépi tanulási modell előrejelzése a megadott paraméterekre.</p>
+                        </div>
+
+                        <div id="becsles-eredmeny-kontener">
+                            <div class="prediction-grid">
+                                <div class="pred-box" id="pred-box-lin">
+                                    <div class="pred-header">
+                                        <span class="pred-title">Lineáris Regresszió</span>
+                                        <span class="model-tag" id="tag-lin">Modell #1</span>
+                                    </div>
+                                    <div class="pred-price" id="lin-ar-fokijelzo">— Ft</div>
+                                    <div class="pred-sub" id="lin-ar-millio">Kattintson az „Ár becslése” gombra</div>
+                                    <div class="pred-meta">
+                                        Négyzetméterár: <strong id="lin-nm-ar">— Ft/m²</strong>
+                                    </div>
+                                </div>
+
+                                <div class="pred-box" id="pred-box-rf">
+                                    <div class="pred-header">
+                                        <span class="pred-title">Random Forest Regresszió</span>
+                                        <span class="model-tag" id="tag-rf">Modell #2</span>
+                                    </div>
+                                    <div class="pred-price" id="rf-ar-fokijelzo">— Ft</div>
+                                    <div class="pred-sub" id="rf-ar-millio">Kattintson az „Ár becslése” gombra</div>
+                                    <div class="pred-meta">
+                                        Négyzetméterár: <strong id="rf-nm-ar">— Ft/m²</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="comparison-summary" id="becsles-osszefoglalo-sav">
+                                <div class="summary-item">
+                                    <span>Két modell közötti eltérés:</span>
+                                    <strong id="modellek-elterese">—</strong>
+                                </div>
+                                <div class="summary-item">
+                                    <span>Teszthalmaz alapján pontosabb modell:</span>
+                                    <strong id="pontosabb-modell-jelzo">{{ metrikak.jobb_model_nev }}</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Új valós ingatlan hozzáadása a CSV-hez -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Új valós ingatlan hozzáadása az adatbázishoz</h2>
+                            <p>
+                                Adja meg az új lakás összes paraméterét és valós eladási árát. A mentés hozzáfűzi
+                                a rekordot a <code>data/ingatlanok.csv</code> fájlhoz, és automatikusan újratanítja a modelleket.
+                            </p>
+                        </div>
+                        <form id="uj-ingatlan-form" novalidate>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="uj_alapterulet_nm">Alapterület (m²) <span class="hint">[33 – 250 m²]</span></label>
+                                    <input type="number" id="uj_alapterulet_nm" name="alapterulet_nm" min="33" max="250" step="1" value="64" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_szobaszam">Szobaszám (db) <span class="hint">[1 – 6]</span></label>
+                                    <input type="number" id="uj_szobaszam" name="szobaszam" min="1" max="6" step="1" value="3" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_emelet">Emelet <span class="hint">[0 = földszint – 3]</span></label>
+                                    <input type="number" id="uj_emelet" name="emelet" min="0" max="3" step="1" value="2" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_epitesi_ev">Építési év <span class="hint">[1965 – 2026]</span></label>
+                                    <input type="number" id="uj_epitesi_ev" name="epitesi_ev" min="1965" max="2026" step="1" value="2012" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_allapot">Műszaki állapot</label>
+                                    <select id="uj_allapot" name="allapot">
+                                        <option value="Felujitando">Felújítandó</option>
+                                        <option value="Atlagos">Átlagos</option>
+                                        <option value="Jo" selected>Jó</option>
+                                        <option value="Ujszeru">Újszerű</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_futes">Fűtés típusa</label>
+                                    <select id="uj_futes" name="futes">
+                                        <option value="Tavfutes">Távfűtés</option>
+                                        <option value="Gazcirko" selected>Gázcirkó</option>
+                                        <option value="Elektromos">Elektromos</option>
+                                        <option value="Hoszivattyu">Hőszivattyú</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_elhelyezkedes">Elhelyezkedés</label>
+                                    <select id="uj_elhelyezkedes" name="elhelyezkedes">
+                                        <option value="Belvaros">Belváros</option>
+                                        <option value="Zoldovezet" selected>Zöldövezet</option>
+                                        <option value="Kulvaros">Külváros</option>
+                                        <option value="Agglomeracio">Agglomeráció</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_erkely">Erkély</label>
+                                    <select id="uj_erkely" name="erkely">
+                                        <option value="1" selected>Van (1)</option>
+                                        <option value="0">Nincs (0)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_lift">Lift a társasházban</label>
+                                    <select id="uj_lift" name="lift">
+                                        <option value="1" selected>Van (1)</option>
+                                        <option value="0">Nincs (0)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="uj_valos_ar_ft">Valós eladási ár (Ft) <span class="hint">[20M – 100M Ft]</span></label>
+                                    <input type="number" id="uj_valos_ar_ft" name="ar_ft" min="20000000" max="100000000" step="100000" value="56500000" required>
+                                </div>
+                            </div>
+                            <div class="form-actions form-actions-row">
+                                <button type="button" class="btn btn-outline" id="btn-becslobol-masolas">
+                                    Paraméterek átmásolása a becslőből
+                                </button>
+                                <button type="submit" class="btn btn-secondary" id="btn-uj-ingatlan-mentes">
+                                    Új valós ingatlan hozzáadása és újratanítás
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 2. FÜL: ADATKEZELÉS ÉS ADATELEMZÉS (EDA) ==================== -->
+        <section id="tab-adatkezeles" class="tab-panel">
+            <!-- CSV feltöltés, minta letöltés, alapértelmezett visszaállítás -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>CSV adatállomány kezelése</h2>
+                    <p>
+                        Töltsön fel saját magyar nyelvű, forint alapú CSV fájlt (vesszős <code>,</code> vagy pontosvesszős <code>;</code>
+                        elválasztóval), töltsön le minta sablont, vagy állítsa vissza a beépített ~260 soros induló adatállományt.
+                    </p>
+                </div>
+                <div class="csv-controls">
+                    <form id="csv-feltoltes-form" class="csv-upload-group">
+                        <input type="file" id="csv_file_input" name="csv_file" accept=".csv" required>
+                        <button type="submit" class="btn btn-primary">Saját CSV feltöltése és aktiválása</button>
+                    </form>
+                    <div class="csv-actions-right">
+                        <a href="{{ url_for('minta_csv_letoltes_route') }}" class="btn btn-outline">
+                            Minta CSV sablon letöltése
+                        </a>
+                        <button type="button" id="btn-alaphelyzet" class="btn btn-warning">
+                            Alapértelmezett adatállomány visszaállítása
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Adattisztítási jelentés kártyák -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Adattisztítási jelentés és adatminőségi mutatók</h2>
+                    <p>
+                        Érvényességi tartományok: Alapterület <strong>33–250 m²</strong> | Szobaszám <strong>1–6</strong> |
+                        Emelet <strong>0–3</strong> | Építési év <strong>1965–2026</strong> | Ár <strong>20M–100M Ft</strong> + IQR szűrés.
+                    </p>
+                </div>
+
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <span class="kpi-label">Nyers sorok száma</span>
+                        <strong class="kpi-value" id="kpi-eredeti-sorok">{{ tisztitasi_osszefoglalo.eredeti_sorok_szama }}</strong>
+                        <span class="kpi-desc">Beolvasott CSV rekord</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Eltávolított duplikátumok</span>
+                        <strong class="kpi-value text-amber" id="kpi-duplikatumok">{{ tisztitasi_osszefoglalo.eltavolitott_duplikatumok }}</strong>
+                        <span class="kpi-desc">Ismétlődő rekordok szűrése</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Kiszűrt hibás / kiugró sorok</span>
+                        <strong class="kpi-value text-danger" id="kpi-hibas-sorok">{{ tisztitasi_osszefoglalo.hibas_es_kiugro_sorok_osszesen }}</strong>
+                        <span class="kpi-desc" id="kpi-hibas-reszletek">
+                            Hiányzó ár: {{ tisztitasi_osszefoglalo.hianyzo_celvaltozo_sorok }} |
+                            Határon kívüli: {{ tisztitasi_osszefoglalo.ervenytelen_sorok_szama }} |
+                            IQR kiugró: {{ tisztitasi_osszefoglalo.iqr_kiugro_sorok_szama }}
+                        </span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Pótolt hiányzó értékek</span>
+                        <strong class="kpi-value text-blue" id="kpi-potolt-ertekek">{{ tisztitasi_osszefoglalo.osszes_potolt_hianyzo_ertek }}</strong>
+                        <span class="kpi-desc">Mediánnal és módusszal pótolva</span>
+                    </div>
+                    <div class="kpi-card kpi-highlight">
+                        <span class="kpi-label">Végső tiszta sorok száma</span>
+                        <strong class="kpi-value text-emerald" id="kpi-tiszta-sorok">{{ tisztitasi_osszefoglalo.vegso_tiszta_sorok_szama }}</strong>
+                        <span class="kpi-desc">Tanításra és tesztelésre kész</span>
+                    </div>
+                </div>
+
+                <!-- Pótolt hiányzó értékek oszloponként -->
+                <div class="imputed-details">
+                    <h3>Pótolt hiányzó értékek száma oszloponként:</h3>
+                    <div class="badge-list" id="potolt-oszlopok-lista">
+                        {% for oszlop, db in tisztitasi_osszefoglalo.potolt_hianyzo_ertekek_oszloponkent.items() %}
+                        <span class="info-chip">{{ oszlop }}: <strong>{{ db }} db</strong></span>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Leíró statisztikák és első 15 sor előnézete -->
+            <div class="grid-two-col">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Leíró statisztikák (Tisztított adathalmaz)</h2>
+                        <p>A numerikus változók minimum, maximum, átlag, medián és szórás értékei.</p>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="data-table" id="statisztika-tabla">
+                            <thead>
+                                <tr>
+                                    <th>Jellemző</th>
+                                    <th>Minimum</th>
+                                    <th>Maximum</th>
+                                    <th>Átlag</th>
+                                    <th>Medián</th>
+                                    <th>Szórás</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for stat in leiro_statisztikak %}
+                                <tr>
+                                    <td><strong>{{ stat.megnevezes }}</strong> ({{ stat.mertekegyseg }})</td>
+                                    <td>{{ "{:,.0f}".format(stat.min).replace(",", " ") }}</td>
+                                    <td>{{ "{:,.0f}".format(stat.max).replace(",", " ") }}</td>
+                                    <td>{{ "{:,.1f}".format(stat.atlag).replace(",", " ") }}</td>
+                                    <td>{{ "{:,.1f}".format(stat.median).replace(",", " ") }}</td>
+                                    <td>{{ "{:,.1f}".format(stat.szoras).replace(",", " ") }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Korrelációs hőtérkép (Matplotlib)</h2>
+                        <p>A numerikus jellemzők és a lakásár (<code>ar_ft</code>) közötti Pearson-korrelációs mátrix.</p>
+                    </div>
+                    <div class="chart-box">
+                        <img id="img-korrelacios-hoterkep" src="{{ diagramok.korrelacios_hoterkep }}" alt="Korrelációs hőtérkép">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Eloszlásdiagramok -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Eloszlásdiagramok és piaci összefüggések (Matplotlib)</h2>
+                    <p>Lakásárak hisztogramja, alapterület–ár szórásdiagram, valamint átlagárak elhelyezkedés és állapot szerint.</p>
+                </div>
+                <div class="chart-box">
+                    <img id="img-eloszlas-diagramok" src="{{ diagramok.eloszlas_diagramok }}" alt="Eloszlásdiagramok">
+                </div>
+            </div>
+
+            <!-- Tisztított adathalmaz teljes, szűrhető listája -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Tisztított adathalmaz (Teljes lista és szűrés)</h2>
+                    <p>
+                        A duplikátumoktól, érvénytelen és kiugró értékektől megtisztított teljes adatállomány.
+                        A lenti szűrőkkel az egyes ingatlanparaméterek szerint külön-külön és kombinálva is kereshet.
+                    </p>
+                </div>
+
+                <!-- Szűrőpanel -->
+                <div class="filter-panel" id="adat-szuro-panel">
+                    <div class="filter-grid">
+                        <div class="form-group">
+                            <label for="szuro-alapterulet-min">Alapterület min (m²)</label>
+                            <input type="number" id="szuro-alapterulet-min" min="33" max="250" placeholder="pl. 50">
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-alapterulet-max">Alapterület max (m²)</label>
+                            <input type="number" id="szuro-alapterulet-max" min="33" max="250" placeholder="pl. 100">
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-szobaszam">Szobaszám</label>
+                            <select id="szuro-szobaszam">
+                                <option value="">Összes</option>
+                                <option value="1">1 szoba</option>
+                                <option value="2">2 szoba</option>
+                                <option value="3">3 szoba</option>
+                                <option value="4">4 szoba</option>
+                                <option value="5">5 szoba</option>
+                                <option value="6">6 szoba</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-emelet">Emelet</label>
+                            <select id="szuro-emelet">
+                                <option value="">Összes</option>
+                                <option value="0">0. (földszint)</option>
+                                <option value="1">1. emelet</option>
+                                <option value="2">2. emelet</option>
+                                <option value="3">3. emelet</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-ev-min">Építési év (-tól)</label>
+                            <input type="number" id="szuro-ev-min" min="1965" max="2026" placeholder="pl. 1990">
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-ev-max">Építési év (-ig)</label>
+                            <input type="number" id="szuro-ev-max" min="1965" max="2026" placeholder="pl. 2026">
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-allapot">Műszaki állapot</label>
+                            <select id="szuro-allapot">
+                                <option value="">Összes</option>
+                                <option value="Felujitando">Felújítandó</option>
+                                <option value="Atlagos">Átlagos</option>
+                                <option value="Jo">Jó</option>
+                                <option value="Ujszeru">Újszerű</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-futes">Fűtés típusa</label>
+                            <select id="szuro-futes">
+                                <option value="">Összes</option>
+                                <option value="Tavfutes">Távfűtés</option>
+                                <option value="Gazcirko">Gázcirkó</option>
+                                <option value="Elektromos">Elektromos</option>
+                                <option value="Hoszivattyu">Hőszivattyú</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-elhelyezkedes">Elhelyezkedés</label>
+                            <select id="szuro-elhelyezkedes">
+                                <option value="">Összes</option>
+                                <option value="Belvaros">Belváros</option>
+                                <option value="Zoldovezet">Zöldövezet</option>
+                                <option value="Kulvaros">Külváros</option>
+                                <option value="Agglomeracio">Agglomeráció</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-erkely">Erkély</label>
+                            <select id="szuro-erkely">
+                                <option value="">Összes</option>
+                                <option value="1">Van</option>
+                                <option value="0">Nincs</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-lift">Lift</label>
+                            <select id="szuro-lift">
+                                <option value="">Összes</option>
+                                <option value="1">Van</option>
+                                <option value="0">Nincs</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-ar-min">Ár min (Ft)</label>
+                            <input type="number" id="szuro-ar-min" min="20000000" max="100000000" step="1000000" placeholder="pl. 40000000">
+                        </div>
+                        <div class="form-group">
+                            <label for="szuro-ar-max">Ár max (Ft)</label>
+                            <input type="number" id="szuro-ar-max" min="20000000" max="100000000" step="1000000" placeholder="pl. 80000000">
+                        </div>
+                    </div>
+                    <div class="filter-footer">
+                        <span class="filter-count" id="szuro-talalat-szamlalo">
+                            Megjelenítve: <strong>{{ tisztitott_sorok | length }}</strong> / {{ tisztitott_sorok | length }} ingatlan
+                        </span>
+                        <button type="button" class="btn btn-outline btn-sm" id="btn-szurok-torlese">
+                            Szűrők törlése
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-wrapper table-wrapper-full">
+                    <table class="data-table" id="teljes-adat-tabla">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Alapterület (m²)</th>
+                                <th>Szobaszám</th>
+                                <th>Emelet</th>
+                                <th>Építési év</th>
+                                <th>Állapot</th>
+                                <th>Fűtés</th>
+                                <th>Elhelyezkedés</th>
+                                <th>Erkély</th>
+                                <th>Lift</th>
+                                <th>Ár (Ft)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for sor in tisztitott_sorok %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td>{{ sor.alapterulet_nm }} m²</td>
+                                <td>{{ sor.szobaszam }}</td>
+                                <td>{{ sor.emelet }}.</td>
+                                <td>{{ sor.epitesi_ev }}</td>
+                                <td>{{ sor.allapot }}</td>
+                                <td>{{ sor.futes }}</td>
+                                <td>{{ sor.elhelyezkedes }}</td>
+                                <td>{{ "Igen" if sor.erkely == 1 else "Nem" }}</td>
+                                <td>{{ "Igen" if sor.lift == 1 else "Nem" }}</td>
+                                <td><strong>{{ "{:,.0f}".format(sor.ar_ft).replace(",", " ") }} Ft</strong></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <script id="kezdeti-tisztitott-adatok" type="application/json">{{ tisztitott_sorok | tojson }}</script>
+            </div>
+        </section>
+
+        <!-- ==================== 3. FÜL: MODELLEK ÖSSZEHASONLÍTÁSA ÉS FONTOS TÉNYEZŐK ==================== -->
+        <section id="tab-modellek" class="tab-panel">
+            <!-- Modell összehasonlító táblázat -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Regressziós modellek teljesítményének összehasonlítása (80% tanító / 20% teszt)</h2>
+                    <p>
+                        A tanítóhalmaz (<span id="span-tanito-db">{{ metrikak.tanito_elemszam }}</span> lakás) és a teszthalmaz
+                        (<span id="span-teszt-db">{{ metrikak.teszt_elemszam }}</span> lakás) kiértékelési metrikái. A zölddel kiemelt sor
+                        jelöli a teszthalmazon magasabb R² determinációs együtthatót elérő modellt.
+                    </p>
+                </div>
+                <div class="table-wrapper">
+                    <table class="data-table comparison-table" id="modell-metrika-tabla">
+                        <thead>
+                            <tr>
+                                <th>Regressziós Modell</th>
+                                <th>MSE (Átlagos négyzetes hiba)</th>
+                                <th>RMSE (Négyzetes átlaghiba, Ft)</th>
+                                <th>MAE (Átlagos abszolút hiba, Ft)</th>
+                                <th>Teszt R² score</th>
+                                <th>Tanító R² score</th>
+                                <th>Túlillesztés vizsgálat (Tanító − Teszt R²)</th>
+                                <th>Státusz</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr id="row-lin" class="{{ 'winner-row' if metrikak.linearis_regresszio.legjobb else '' }}">
+                                <td><strong>Lineáris Regresszió</strong></td>
+                                <td id="cell-lin-mse">{{ "{:,.0f}".format(metrikak.linearis_regresszio.mse).replace(",", " ") }}</td>
+                                <td id="cell-lin-rmse">{{ "{:,.0f}".format(metrikak.linearis_regresszio.rmse).replace(",", " ") }} Ft</td>
+                                <td id="cell-lin-mae">{{ "{:,.0f}".format(metrikak.linearis_regresszio.mae).replace(",", " ") }} Ft</td>
+                                <td id="cell-lin-teszt-r2"><strong>{{ "{:.4f}".format(metrikak.linearis_regresszio.teszt_r2) }}</strong></td>
+                                <td id="cell-lin-tanito-r2">{{ "{:.4f}".format(metrikak.linearis_regresszio.tanito_r2) }}</td>
+                                <td id="cell-lin-diff">{{ "{:+.4f}".format(metrikak.linearis_regresszio.r2_kulonbseg) }}</td>
+                                <td id="cell-lin-status">
+                                    {% if metrikak.linearis_regresszio.legjobb %}
+                                    <span class="status-badge winner">Legpontosabb modell</span>
+                                    {% else %}
+                                    <span class="status-badge">Másodlagos modell</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr id="row-rf" class="{{ 'winner-row' if metrikak.random_forest.legjobb else '' }}">
+                                <td><strong>Random Forest Regresszió</strong> (100 fa)</td>
+                                <td id="cell-rf-mse">{{ "{:,.0f}".format(metrikak.random_forest.mse).replace(",", " ") }}</td>
+                                <td id="cell-rf-rmse">{{ "{:,.0f}".format(metrikak.random_forest.rmse).replace(",", " ") }} Ft</td>
+                                <td id="cell-rf-mae">{{ "{:,.0f}".format(metrikak.random_forest.mae).replace(",", " ") }} Ft</td>
+                                <td id="cell-rf-teszt-r2"><strong>{{ "{:.4f}".format(metrikak.random_forest.teszt_r2) }}</strong></td>
+                                <td id="cell-rf-tanito-r2">{{ "{:.4f}".format(metrikak.random_forest.tanito_r2) }}</td>
+                                <td id="cell-rf-diff">{{ "{:+.4f}".format(metrikak.random_forest.r2_kulonbseg) }}</td>
+                                <td id="cell-rf-status">
+                                    {% if metrikak.random_forest.legjobb %}
+                                    <span class="status-badge winner">Legpontosabb modell</span>
+                                    {% else %}
+                                    <span class="status-badge">Másodlagos modell</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Valós vs. becsült ár diagram -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Valós vs. Becsült lakásárak összehasonlítása a teszthalmazon</h2>
+                    <p>
+                        Minél közelebb helyezkednek el a pontok a piros szaggatott (y = x) egyeneshez,
+                        annál pontosabb a modell előrejelzése.
+                    </p>
+                </div>
+                <div class="chart-box">
+                    <img id="img-valos-vs-becsult" src="{{ diagramok.valos_vs_becsult_diagram }}" alt="Valós vs becsült ár diagram">
+                </div>
+            </div>
+
+            <!-- Feature Importance diagram és szakmai magyarázat -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Fontos tényezők (Feature Importance) és Lineáris együtthatók</h2>
+                    <p>Mely ingatlanjellemzők befolyásolják leginkább a magyarországi lakások eladási árát?</p>
+                </div>
+                <div class="chart-box">
+                    <img id="img-fontos-tenyezok" src="{{ diagramok.fontos_tenyezok_diagram }}" alt="Fontos tényezők diagram">
+                </div>
+
+                <div class="explanation-grid">
+                    <div class="explanation-box">
+                        <h3>1. Random Forest — Jellemzők relatív fontossága (<code>feature_importances_</code>)</h3>
+                        <p>
+                            A döntési fákból álló Random Forest modell azt méri, hogy az egyes jellemzők milyen arányban
+                            csökkentik a négyzetes becslési hibát a csomópontok szétválasztásakor. Az ábrán látható, hogy az
+                            <strong>alapterület (m²)</strong> a legmeghatározóbb tényező, amelyet az <strong>építési év</strong>,
+                            az <strong>állapot</strong>, a <strong>szobaszám</strong> és az <strong>elhelyezkedés</strong> követ.
+                        </p>
+                    </div>
+                    <div class="explanation-box">
+                        <h3>2. Lineáris Regresszió — Együtthatók értelmezése (<code>coef_</code>)</h3>
+                        <p>
+                            A Lineáris Regresszió minden bemeneti változóhoz közvetlen forintbeli súlyt rendel (ceteris paribus,
+                            azaz minden más változatlansága mellett). A pozitív (kék) sávok — például az <strong>újszerű állapot</strong>,
+                            a <strong>belvárosi / zöldövezeti elhelyezkedés</strong> vagy a <strong>hőszivattyús fűtés</strong> —
+                            növelik a várható árat, míg a negatív (piros) sávok — például a <strong>felújítandó állapot</strong> vagy
+                            <strong>agglomerációs fekvés</strong> — csökkentik azt.
+                        </p>
+                    </div>
+                    <div class="explanation-box">
+                        <h3>3. Túlillesztés (Overfitting) és Alulillesztés (Underfitting) elemzése</h3>
+                        <p>
+                            A <strong>Lineáris Regresszió</strong> esetében a Tanító R² és a Teszt R² nagyon közel áll egymáshoz,
+                            mivel az egyszerű lineáris modell nem illeszkedik túl a tanítóadat zajára. A <strong>Random Forest Regresszió</strong>
+                            a mély döntési fák miatt magasabb Tanító R² értéket ér el, miközben kisebb mintaszámon nagyobb lehet
+                            az eltérés a Tanító és Teszt R² között (enyhe túlillesztés).
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <footer class="app-footer">
+        <div class="container">
+            <p>
+                Lakásár-becslő rendszer &bull; Haladó programozás beadandó &bull;
+                Készítették: <strong>Lázár Ákos (EUVG2G)</strong> és <strong>Kovács Balázs (LVA07D)</strong>
+            </p>
+        </div>
+    </footer>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

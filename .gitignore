@@ -1,0 +1,15 @@
+# Python gyorsítótár és bájtkód fájlok
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtuális környezetek
+.venv/
+venv/
+env/
+
+# IDE és operációs rendszer fájlok
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
